@@ -1,0 +1,50 @@
+name: Týdenní statistiky
+on:
+  schedule:
+    - cron: "17 4 * * 1"   # každé pondělí ráno
+  workflow_dispatch:        # tlačítko pro ruční spuštění
+  push:
+    branches: [main]
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    env:
+      # Dokud nejsou nastavené přístupy, jen se zveřejní samotná stránka.
+      READY: ${{ secrets.GA_KEY != '' && secrets.STATS_PASSWORD != '' && vars.SITES != '' }}
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Stažení dat z Google Analytics
+        if: env.READY == 'true'
+        run: python scripts/update.py
+        env:
+          GA_KEY: ${{ secrets.GA_KEY }}
+          STATS_PASSWORD: ${{ secrets.STATS_PASSWORD }}
+          SITES: ${{ vars.SITES }}
+      - name: Uložení dat
+        if: env.READY == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data.enc.json
+          git diff --cached --quiet || (git commit -m "Aktualizace statistik" && git push)
+      - run: mkdir site && cp index.html site/ && if [ -f data.enc.json ]; then cp data.enc.json site/; fi
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4

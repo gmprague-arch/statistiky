@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Statistiky</title>
+<style>
+:root{color-scheme:dark;--ink:#f4f6ff;--ink2:#b4bbd4;--ink3:#8a92ae;--glass:rgba(255,255,255,.065);--line:rgba(255,255,255,.14);--good:#4ed48a;--bad:#ff8a8a}
+*{box-sizing:border-box;margin:0}
+body{min-height:100vh;font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:#0b0f1f;padding:28px 18px 56px}
+body::before{content:"";position:fixed;inset:0;z-index:-1;background:radial-gradient(48% 42% at 12% 8%,rgba(57,135,229,.42),transparent 70%),radial-gradient(44% 40% at 92% 22%,rgba(144,133,233,.36),transparent 70%),radial-gradient(55% 45% at 55% 108%,rgba(25,158,112,.30),transparent 70%)}
+main{max-width:1060px;margin:0 auto}
+.glass{background:var(--glass);border:1px solid var(--line);border-radius:22px;backdrop-filter:blur(22px) saturate(140%);-webkit-backdrop-filter:blur(22px) saturate(140%);box-shadow:0 18px 50px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.1)}
+header{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px;margin-bottom:18px}
+h1{font-size:26px;letter-spacing:-.02em}
+.muted{color:var(--ink3);font-size:13px}
+.filters{display:flex;flex-wrap:wrap;gap:8px;padding:10px;margin-bottom:22px;position:sticky;top:10px;z-index:5;background:rgba(20,26,50,.72)}
+button{font:inherit;color:var(--ink2);background:transparent;border:1px solid transparent;border-radius:12px;padding:7px 14px;cursor:pointer}
+button:hover{background:rgba(255,255,255,.08);color:var(--ink)}
+button[aria-pressed="true"]{background:rgba(255,255,255,.16);border-color:var(--line);color:var(--ink)}
+button:focus-visible,input:focus-visible,.plot:focus-visible{outline:2px solid #86b6ef;outline-offset:2px}
+.sep{width:1px;background:var(--line);margin:4px 6px}
+.site{padding:24px;margin-bottom:22px}
+.head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
+h2{font-size:30px;letter-spacing:-.02em;display:flex;align-items:center;gap:12px;overflow-wrap:anywhere}
+h2 i{width:12px;height:12px;border-radius:50%;background:var(--c);box-shadow:0 0 16px var(--c)}
+h2 a{color:inherit;text-decoration:none}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:18px 0 6px}
+.tile{padding:14px 16px;border-radius:16px;background:rgba(255,255,255,.05);border:1px solid var(--line)}
+.tile b{display:block;font-size:30px;font-weight:650}
+.up{color:var(--good)}.down{color:var(--bad)}
+.plot{position:relative;margin-top:10px;touch-action:pan-y}
+svg{display:block;width:100%;height:260px;overflow:visible}
+svg text{fill:var(--ink3);font-size:12px}
+.tip{position:absolute;pointer-events:none;padding:8px 12px;border-radius:12px;background:rgba(14,18,38,.94);border:1px solid var(--line);white-space:nowrap;transform:translate(-50%,-115%)}
+.tip b{display:block;font-size:19px}
+.soon{padding:56px 0;text-align:center;font-size:clamp(30px,8vw,64px);font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--ink2)}
+.empty{padding:70px 0;text-align:center;color:var(--ink2)}
+details{margin-top:10px;color:var(--ink2)}summary{cursor:pointer}
+.scroll{max-height:240px;overflow:auto;margin:8px 0}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+td,th{padding:5px 8px;border-bottom:1px solid var(--line);text-align:right}td:first-child,th:first-child{text-align:left}
+#login{max-width:360px;margin:16vh auto 0;padding:30px;text-align:center}
+#login input{width:100%;margin:16px 0 10px;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:rgba(0,0,0,.3);color:var(--ink);font:inherit}
+#login button{width:100%;background:#2a78d6;color:#fff}
+#error{color:var(--bad);min-height:22px;margin-top:8px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<form id="login" class="glass">
+  <h1>Statistiky</h1>
+  <input id="password" type="password" placeholder="Heslo" aria-label="Heslo" autocomplete="current-password" required autofocus>
+  <button>Zobrazit</button>
+  <p id="error" role="alert"></p>
+</form>
+<div id="app" hidden>
+  <header><h1>Návštěvnost webů</h1><span class="muted" id="updated"></span></header>
+  <nav class="filters glass" id="filters" aria-label="Období"></nav>
+  <div id="sites"></div>
+</div>
+</main>
+<script>
+const COLORS=['#3987e5','#199e70','#9085e9','#c98500','#d55181','#d95926'];
+const DAY=864e5, nf=new Intl.NumberFormat('cs-CZ');
+const $=id=>document.getElementById(id);
+const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
+const NS='http://www.w3.org/2000/svg';
+const sv=(tag,attr,parent)=>{const e=document.createElementNS(NS,tag);for(const k in attr)e.setAttribute(k,attr[k]);if(parent)parent.appendChild(e);return e};
+const ts=s=>Date.parse(s+'T00:00:00Z'), iso=t=>new Date(t).toISOString().slice(0,10);
+const czDate=t=>new Date(t).toLocaleDateString('cs-CZ',{timeZone:'UTC'});
+const METRICS={sessions:['Návštěvy',0],views:['Zobrazení stránek',1]};
+let DATA, range='1m', metric='sessions';
+
+async function decrypt(box,password){
+  const b=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+  const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveKey']);
+  const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:b(box.salt),iterations:box.iterations,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['decrypt']);
+  return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b(box.iv)},key,b(box.data))));
+}
+$('login').addEventListener('submit',async e=>{
+  e.preventDefault(); $('error').textContent='';
+  let box;
+  try{box=window.DEMO_BOX||await (await fetch('data.enc.json',{cache:'no-store'})).json()}
+  catch{$('error').textContent='Data zatím nejsou k dispozici.';return}
+  try{DATA=await decrypt(box,$('password').value)}catch{$('error').textContent='Nesprávné heslo.';return}
+  $('login').hidden=true;$('app').hidden=false;
+  $('updated').textContent='Data do '+czDate(ts(DATA.until));
+  filters();render();
+});
+
+function monthsBack(t,n){const d=new Date(t),day=d.getUTCDate();d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()-n);
+  d.setUTCDate(Math.min(day,new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate()));return d.getTime()}
+function bounds(){
+  const until=ts(DATA.until);
+  if(/^\d{4}$/.test(range))return[Date.UTC(+range,0,1),Math.min(Date.UTC(+range,11,31),until)];
+  return[monthsBack(until,parseInt(range))+DAY,until];
+}
+function filters(){
+  const firsts=DATA.sites.flatMap(s=>Object.keys(s.days)).sort();
+  const last=+DATA.until.slice(0,4), first=firsts.length?+firsts[0].slice(0,4):last;
+  const items=[['1m','Poslední měsíc'],['3m','3 měsíce'],['6m','6 měsíců'],null];
+  for(let y=first;y<=last;y++)items.push([String(y),String(y)]);
+  for(const it of items){
+    if(!it){$('filters').append(el('span','sep'));continue}
+    const b=el('button',null,it[1]);b.type='button';b.setAttribute('aria-pressed',it[0]===range);
+    b.onclick=()=>{range=it[0];$('filters').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));render()};
+    $('filters').append(b);
+  }
+}
+// Denní řada v období; od prvního dne, kdy web měl data. Chybějící den = 0.
+function series(site,from,to){
+  const keys=Object.keys(site.days).sort();if(!keys.length)return[];
+  const out=[];for(let t=Math.max(from,ts(keys[0]));t<=to;t+=DAY){const v=site.days[iso(t)]||[0,0];out.push({from:t,to:t,sessions:v[0],views:v[1]})}
+  return out;
+}
+function weekly(days){const out=[];for(const d of days){const monday=d.from-((new Date(d.from).getUTCDay()+6)%7)*DAY;let w=out[out.length-1];
+  if(!w||w.week!==monday){w={week:monday,from:d.from,to:d.to,sessions:0,views:0};out.push(w)}w.to=d.to;w.sessions+=d.sessions;w.views+=d.views}return out}
+const sum=(a,k)=>a.reduce((s,d)=>s+d[k],0);
+
+function render(){
+  const[from,to]=bounds(), root=$('sites');root.textContent='';
+  DATA.sites.forEach((site,i)=>{
+    const card=el('section','site glass');card.style.setProperty('--c',COLORS[i%COLORS.length]);root.append(card);
+    const head=el('div','head'),h=el('h2'),a=el('a',null,site.domain);a.href='https://'+site.domain;a.target='_blank';a.rel='noopener';
+    h.append(el('i'),a);head.append(h);card.append(head);
+    const days=series(site,from,to);
+    if(!days.length){card.append(Object.keys(site.days).length?el('p','empty','Za toto období nejsou data.'):el('p','soon','Připravujeme'));return}
+    const toggle=el('div');for(const k in METRICS){const b=el('button',null,METRICS[k][0]);b.type='button';b.setAttribute('aria-pressed',k===metric);b.onclick=()=>{metric=k;render()};toggle.append(b)}head.append(toggle);
+    // srovnání jen když máme celé stejně dlouhé předchozí období
+    const len=Math.round((to-from)/DAY)+1, first=ts(Object.keys(site.days).sort()[0]);
+    const prev=first<=from-len*DAY?series(site,from-len*DAY,from-DAY):null;
+    const tiles=el('div','tiles');
+    const tile=(label,value,now,before)=>{const t=el('div','tile');t.append(el('span','muted',label),el('b',null,value));
+      if(before>0){const p=Math.round((now-before)/before*100);t.append(el('span',p>=0?'up':'down',(p>=0?'▲ +':'▼ ')+p+' % proti předchozímu období'))}tiles.append(t)};
+    for(const k in METRICS){const n=sum(days,k);tile(METRICS[k][0],nf.format(n),n,prev&&sum(prev,k))}
+    tile('Průměr návštěv za den',(sum(days,'sessions')/days.length).toLocaleString('cs-CZ',{maximumFractionDigits:1}));
+    card.append(tiles);
+    const byWeek=days.length>100, pts=byWeek?weekly(days):days;
+    card.append(el('p','muted',METRICS[metric][0]+(byWeek?' po týdnech':' po dnech')));
+    const plot=el('div','plot');card.append(plot);chart(plot,pts,COLORS[i%COLORS.length],'g'+i);
+    card.append(table(pts,site.domain));
+  });
+}
+const label=p=>p.from===p.to?czDate(p.from):czDate(p.from)+' – '+czDate(p.to);
+function chart(plot,pts,color,id){
+  const W=Math.max(plot.clientWidth,280),H=260,L=44,R=12,T=14,B=26;
+  const svg=sv('svg',{viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':METRICS[metric][0]},plot);
+  const max=Math.max(4,...pts.map(p=>p[metric]));
+  const raw=max/4,mag=10**Math.floor(Math.log10(raw)),step=Math.max(1,[1,2,2.5,5,10].find(m=>m*mag>=raw)*mag),top=Math.ceil(max/step)*step;
+  const x=i=>pts.length===1?(L+W-R)/2:L+(W-L-R)*i/(pts.length-1), y=v=>T+(H-T-B)*(1-v/top);
+  for(let v=0;v<=top+1e-9;v+=step){sv('line',{x1:L,x2:W-R,y1:y(v),y2:y(v),stroke:'rgba(255,255,255,.09)'},svg);sv('text',{x:L-8,y:y(v)+4,'text-anchor':'end'},svg).textContent=nf.format(v)}
+  const ticks=Math.min(pts.length,W<560?3:6);
+  for(let k=0;k<ticks;k++){const i=ticks===1?0:Math.round(k*(pts.length-1)/(ticks-1));
+    sv('text',{x:x(i),y:H-6,'text-anchor':ticks===1?'middle':k===0?'start':k===ticks-1?'end':'middle'},svg).textContent=new Date(pts[i].from).toLocaleDateString('cs-CZ',{day:'numeric',month:'numeric',timeZone:'UTC'})}
+  const grad=sv('linearGradient',{id,x1:0,x2:0,y1:0,y2:1},sv('defs',{},svg));
+  sv('stop',{offset:0,'stop-color':color,'stop-opacity':.38},grad);sv('stop',{offset:1,'stop-color':color,'stop-opacity':0},grad);
+  const d=pts.map((p,i)=>(i?'L':'M')+x(i).toFixed(1)+' '+y(p[metric]).toFixed(1)).join('');
+  sv('path',{d:d+`L${x(pts.length-1)} ${y(0)}L${x(0)} ${y(0)}Z`,fill:`url(#${id})`},svg);
+  sv('path',{d,fill:'none',stroke:color,'stroke-width':2,'stroke-linejoin':'round','stroke-linecap':'round'},svg);
+  const cross=sv('line',{y1:T,y2:y(0),stroke:'rgba(255,255,255,.35)',visibility:'hidden'},svg);
+  const dot=sv('circle',{r:5,fill:color,stroke:'#0b0f1f','stroke-width':2,visibility:pts.length===1?'visible':'hidden',cx:x(0),cy:y(pts[0][metric])},svg);
+  const tip=el('div','tip');tip.hidden=true;plot.append(tip);let cur=pts.length-1;
+  const show=i=>{cur=i;const p=pts[i];for(const[n,v]of[['x1',x(i)],['x2',x(i)]])cross.setAttribute(n,v);dot.setAttribute('cx',x(i));dot.setAttribute('cy',y(p[metric]));
+    cross.setAttribute('visibility','visible');dot.setAttribute('visibility','visible');
+    tip.textContent='';tip.append(el('b',null,nf.format(p[metric])),el('span','muted',label(p)));tip.hidden=false;
+    const k=plot.clientWidth/W,half=tip.offsetWidth/2;tip.style.left=Math.min(Math.max(x(i)*k,half),plot.clientWidth-half)+'px';tip.style.top=Math.max(y(p[metric]),52)+'px'};
+  const hide=()=>{tip.hidden=true;cross.setAttribute('visibility','hidden');if(pts.length>1)dot.setAttribute('visibility','hidden')};
+  const move=e=>{const r=svg.getBoundingClientRect(),px=(e.clientX-r.left)*W/r.width;show(Math.max(0,Math.min(pts.length-1,Math.round((px-L)/(W-L-R)*(pts.length-1)))))};
+  plot.onpointermove=move;plot.onpointerdown=move;plot.onpointerleave=hide;plot.tabIndex=0;plot.onblur=hide;plot.onfocus=()=>show(cur);
+  plot.onkeydown=e=>{const s={ArrowLeft:-1,ArrowRight:1}[e.key];if(s){e.preventDefault();show(Math.max(0,Math.min(pts.length-1,cur+s)))}};
+}
+function table(pts,domain){
+  const det=el('details');det.append(el('summary',null,'Čísla v tabulce a stažení'));
+  const wrap=el('div','scroll'),t=el('table');const row=(cells,tag)=>{const r=el('tr');cells.forEach(c=>r.append(el(tag,null,c)));t.append(r)};
+  row(['Období','Návštěvy','Zobrazení'],'th');[...pts].reverse().forEach(p=>row([label(p),nf.format(p.sessions),nf.format(p.views)],'td'));
+  wrap.append(t);const b=el('button',null,'Stáhnout CSV (celá historie po dnech)');b.type='button';
+  b.onclick=()=>{const s=DATA.sites.find(s=>s.domain===domain);const csv='\ufeffdatum;navstevy;zobrazeni\n'+Object.keys(s.days).sort().map(k=>k+';'+s.days[k].join(';')).join('\n');
+    const a=el('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download=domain+'.csv';a.click();URL.revokeObjectURL(a.href)};
+  det.append(wrap,b);return det;
+}
+let timer;addEventListener('resize',()=>{clearTimeout(timer);timer=setTimeout(()=>DATA&&render(),150)});
+</script>
+</body>
+</html>
