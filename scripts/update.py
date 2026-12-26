@@ -3,8 +3,8 @@
 Nastavení (proměnné prostředí):
   GA_KEY          JSON klíč servisního účtu
   STATS_PASSWORD  heslo ke stránce
-  SITES           [{"domain": "ruskamodra.cz", "property": "123456789"}, ...]
-                  web bez "property" se zobrazí jako zatím bez měření
+
+Seznam webů je v sites.json; web bez "property" se zobrazí jako zatím bez měření.
 """
 import base64, datetime, json, os, pathlib
 
@@ -70,7 +70,7 @@ def main():
     history = {s["domain"]: s["days"] for s in old["sites"]}
     until = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
     sites = []
-    for site in json.loads(os.environ["SITES"]):
+    for site in json.loads((FILE.parent / "sites.json").read_text()):
         days = history.get(site["domain"], {})
         if site.get("property"):
             days = {**days, **fetch(session, site["property"], until)}

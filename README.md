@@ -9,7 +9,8 @@ zašifrují a uloží do `data.enc.json`.
 |---|---|---|
 | Secret | `GA_KEY` | celý JSON klíč servisního účtu |
 | Secret | `STATS_PASSWORD` | heslo ke stránce, aspoň 14 znaků |
-| Variable | `SITES` | seznam webů, viz níže |
+
+Seznam webů je v souboru `sites.json`:
 
 ```json
 [{"domain": "ruskamodra.cz", "property": "123456789"}, {"domain": "salonmarse.cz"}]
