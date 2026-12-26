@@ -30,11 +30,10 @@ h2 a{color:inherit;text-decoration:none}
 .tile{padding:14px 16px;border-radius:16px;background:rgba(255,255,255,.05);border:1px solid var(--line)}
 .tile b{display:block;font-size:30px;font-weight:650}
 .up{color:var(--good)}.down{color:var(--bad)}
-.plot{position:relative;margin-top:10px;touch-action:pan-y}
+.plot{margin-top:10px}
 svg{display:block;width:100%;height:260px;overflow:visible}
 svg text{fill:var(--ink3);font-size:12px}
-.tip{position:absolute;pointer-events:none;padding:8px 12px;border-radius:12px;background:rgba(14,18,38,.94);border:1px solid var(--line);white-space:nowrap;transform:translate(-50%,-115%)}
-.tip b{display:block;font-size:19px}
+.chart{overflow-x:auto}
 .soon{padding:56px 0;text-align:center;font-size:clamp(30px,8vw,64px);font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--ink2)}
 .note{margin-top:12px;padding:10px 14px;border-radius:12px;border:1px solid rgba(240,180,60,.4);background:rgba(240,180,60,.1);color:var(--ink2)}
 svg text.value{fill:var(--ink);font-weight:600}
@@ -132,7 +131,7 @@ function render(){
     const head=el('div','head'),h=el('h2'),a=el('a',null,site.domain);a.href='https://'+site.domain;a.target='_blank';a.rel='noopener';
     h.append(el('i'),a);head.append(h);card.append(head);
     const notes=site.notes||[];
-    for(const n of notes)card.append(el('p','note',czDate(ts(n.from))+' – '+czDate(ts(n.to))+': '+n.text));
+    for(const n of notes.filter(noteVisible))card.append(el('p','note',czDate(ts(n.from))+' – '+czDate(ts(n.to))+': '+n.text));
     const days=series(site,from,to);
     if(!days.length){card.append(Object.keys(site.days).length?el('p','empty','Za toto období nejsou data.'):el('p','soon','Připravujeme'));return}
     const toggle=el('div');for(const k in METRICS){const b=el('button',null,METRICS[k][0]);b.type='button';b.setAttribute('aria-pressed',k===metric);b.onclick=()=>{metric=k;render()};toggle.append(b)}head.append(toggle);
@@ -148,11 +147,12 @@ function render(){
     tile('Průměr návštěv za den '+period(),measured.length?(sum(measured,'sessions')/measured.length).toLocaleString('cs-CZ',{maximumFractionDigits:1}):'–');
     if(skipped)tiles.lastChild.append(el('span','muted','Bez dnů výpadku (vynecháno dnů: '+skipped+')'));
     card.append(tiles);
-    const yearly=/^\d{4}$/.test(range), byWeek=!yearly&&days.length>100;
-    const months=yearly?monthly(days):null, pts=yearly?months.filter(m=>m.has):byWeek?weekly(days):days;
-    card.append(el('p','muted',METRICS[metric][0]+' '+period()+(yearly?' po měsících':byWeek?' po týdnech':' po dnech')));
+    const yearly=/^\d{4}$/.test(range), unit=yearly||range==='6m'?'month':range==='3m'?'week':'day';
+    const items=yearly?monthly(days):unit==='month'?byMonth(days):unit==='week'?weekly(days):days;
+    const pts=items.filter(p=>p.has!==false);
+    card.append(el('p','muted',METRICS[metric][0]+' '+period()+{month:' po měsících',week:' po týdnech',day:' po dnech'}[unit]));
     const plot=el('div','plot');card.append(plot);
-    if(yearly)bars(plot,months,notes,COLORS[i%COLORS.length]);else chart(plot,pts,COLORS[i%COLORS.length],'g'+i);
+    bars(plot,items,notes.filter(noteVisible),COLORS[i%COLORS.length]);
     card.append(table(pts,site.domain));
   });
 }
@@ -162,48 +162,35 @@ function monthly(days){return MONTHS.map((name,m)=>{
   const in_=days.filter(d=>new Date(d.from).getUTCMonth()===m);
   return{name:name+' '+range,short:name,has:in_.length>0,start:Date.UTC(+range,m,1),end:Date.UTC(+range,m+1,0),
     from:in_.length?in_[0].from:0,to:in_.length?in_[in_.length-1].to:0,sessions:sum(in_,'sessions'),views:sum(in_,'views')}})}
-function bars(plot,months,notes,color){
-  const W=Math.max(plot.clientWidth,280),H=260,T=24,B=26,step=W/12,bw=Math.min(48,step*.62);
-  const svg=sv('svg',{viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':METRICS[metric][0]+' po měsících'},plot);
-  const max=Math.max(1,...months.map(m=>m[metric])),size=W<460?10:13;
+// Skupiny po kalendářních měsících v rámci klouzavého období.
+function byMonth(days){const out=[];for(const d of days){const t=new Date(d.from),key=t.getUTCFullYear()*12+t.getUTCMonth();let m=out[out.length-1];
+  if(!m||m.key!==key){m={key,short:MONTHS[t.getUTCMonth()],name:MONTHS[t.getUTCMonth()]+' '+t.getUTCFullYear(),from:d.from,to:d.to,sessions:0,views:0};out.push(m)}
+  m.to=d.to;m.sessions+=d.sessions;m.views+=d.views}return out}
+function bars(plot,items,notes,color){
+  const visible=Math.max(plot.clientWidth,280),W=Math.max(visible,items.length*26),H=260,T=24,B=26,step=W/items.length,bw=Math.min(48,step*.62);
+  const scroller=el('div','chart');plot.append(scroller);
+  const svg=sv('svg',{viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':METRICS[metric][0],style:`width:${W}px`},scroller);
+  const max=Math.max(1,...items.map(p=>p[metric])),size=step<36?10:13,every=Math.ceil(40/step);
+  const overlaps=p=>notes.some(n=>ts(n.from)<=(p.end??p.to)&&ts(n.to)>=(p.start??p.from));
   sv('line',{x1:0,x2:W,y1:H-B,y2:H-B,stroke:'rgba(255,255,255,.2)'},svg);
-  months.forEach((m,i)=>{
-    const cx=step*(i+.5),h=(H-T-B)*m[metric]/max,out=notes.some(n=>ts(n.from)<=m.end&&ts(n.to)>=m.start);
-    if(h>0)sv('rect',{x:cx-bw/2,y:H-B-h,width:bw,height:h,rx:4,fill:color},svg);
-    const v=sv('text',{x:cx,y:H-B-h-6,'text-anchor':'middle',class:'value',style:`font-size:${size}px`},svg);
-    v.textContent=m.has?nf.format(m[metric])+(out?'*':''):'–';
-    sv('text',{x:cx,y:H-6,'text-anchor':'middle'},svg).textContent=m.short;
+  items.forEach((p,i)=>{
+    const cx=step*(i+.5),h=(H-T-B)*p[metric]/max,has=p.has!==false;
+    const g=sv('g',{},svg);sv('title',{},g).textContent=label(p)+': '+(has?nf.format(p[metric]):'bez dat');
+    if(h>0)sv('rect',{x:cx-bw/2,y:H-B-h,width:bw,height:h,rx:4,fill:color},g);
+    sv('text',{x:cx,y:H-B-h-6,'text-anchor':'middle',class:'value',style:`font-size:${size}px`},g).textContent=has?nf.format(p[metric])+(overlaps(p)?'*':''):'–';
+    // popisky osy: u hustého grafu jen každý několikátý, poslední vždy
+    if(p.short||(items.length-1-i)%every===0)sv('text',{x:cx,y:H-6,'text-anchor':'middle'},g).textContent=p.short||new Date(p.from).toLocaleDateString('cs-CZ',{day:'numeric',month:'numeric',timeZone:'UTC'}).replace(/ /g,'');
   });
-  if(months.some(m=>m.has&&notes.some(n=>ts(n.from)<=m.end&&ts(n.to)>=m.start)))plot.append(el('p','muted','* v tomto měsíci byl výpadek webu'));
+  scroller.scrollLeft=scroller.scrollWidth;
+  if(items.some(p=>p.has!==false&&overlaps(p)))plot.append(el('p','muted','* v tomto období byl výpadek webu'));
+}
+// U posledního měsíce poznámka zmizí měsíc po konci výpadku, i když data ještě nejsou obnovená.
+function noteVisible(n){
+  const[from,to]=bounds();
+  if(range==='1m'&&Date.now()>=monthsBack(ts(n.to),-1)+DAY)return false;
+  return ts(n.from)<=to&&ts(n.to)>=from;
 }
 const label=p=>p.name?p.name:p.from===p.to?czDate(p.from):czDate(p.from)+' – '+czDate(p.to);
-function chart(plot,pts,color,id){
-  const W=Math.max(plot.clientWidth,280),H=260,L=44,R=12,T=14,B=26;
-  const svg=sv('svg',{viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':METRICS[metric][0]},plot);
-  const max=Math.max(4,...pts.map(p=>p[metric]));
-  const raw=max/4,mag=10**Math.floor(Math.log10(raw)),step=Math.max(1,[1,2,2.5,5,10].find(m=>m*mag>=raw)*mag),top=Math.ceil(max/step)*step;
-  const x=i=>pts.length===1?(L+W-R)/2:L+(W-L-R)*i/(pts.length-1), y=v=>T+(H-T-B)*(1-v/top);
-  for(let v=0;v<=top+1e-9;v+=step){sv('line',{x1:L,x2:W-R,y1:y(v),y2:y(v),stroke:'rgba(255,255,255,.09)'},svg);sv('text',{x:L-8,y:y(v)+4,'text-anchor':'end'},svg).textContent=nf.format(v)}
-  const ticks=Math.min(pts.length,W<560?3:6);
-  for(let k=0;k<ticks;k++){const i=ticks===1?0:Math.round(k*(pts.length-1)/(ticks-1));
-    sv('text',{x:x(i),y:H-6,'text-anchor':ticks===1?'middle':k===0?'start':k===ticks-1?'end':'middle'},svg).textContent=new Date(pts[i].from).toLocaleDateString('cs-CZ',{day:'numeric',month:'numeric',timeZone:'UTC'})}
-  const grad=sv('linearGradient',{id,x1:0,x2:0,y1:0,y2:1},sv('defs',{},svg));
-  sv('stop',{offset:0,'stop-color':color,'stop-opacity':.38},grad);sv('stop',{offset:1,'stop-color':color,'stop-opacity':0},grad);
-  const d=pts.map((p,i)=>(i?'L':'M')+x(i).toFixed(1)+' '+y(p[metric]).toFixed(1)).join('');
-  sv('path',{d:d+`L${x(pts.length-1)} ${y(0)}L${x(0)} ${y(0)}Z`,fill:`url(#${id})`},svg);
-  sv('path',{d,fill:'none',stroke:color,'stroke-width':2,'stroke-linejoin':'round','stroke-linecap':'round'},svg);
-  const cross=sv('line',{y1:T,y2:y(0),stroke:'rgba(255,255,255,.35)',visibility:'hidden'},svg);
-  const dot=sv('circle',{r:5,fill:color,stroke:'#0b0f1f','stroke-width':2,visibility:pts.length===1?'visible':'hidden',cx:x(0),cy:y(pts[0][metric])},svg);
-  const tip=el('div','tip');tip.hidden=true;plot.append(tip);let cur=pts.length-1;
-  const show=i=>{cur=i;const p=pts[i];for(const[n,v]of[['x1',x(i)],['x2',x(i)]])cross.setAttribute(n,v);dot.setAttribute('cx',x(i));dot.setAttribute('cy',y(p[metric]));
-    cross.setAttribute('visibility','visible');dot.setAttribute('visibility','visible');
-    tip.textContent='';tip.append(el('b',null,nf.format(p[metric])),el('span','muted',label(p)));tip.hidden=false;
-    const k=plot.clientWidth/W,half=tip.offsetWidth/2;tip.style.left=Math.min(Math.max(x(i)*k,half),plot.clientWidth-half)+'px';tip.style.top=Math.max(y(p[metric]),52)+'px'};
-  const hide=()=>{tip.hidden=true;cross.setAttribute('visibility','hidden');if(pts.length>1)dot.setAttribute('visibility','hidden')};
-  const move=e=>{const r=svg.getBoundingClientRect(),px=(e.clientX-r.left)*W/r.width;show(Math.max(0,Math.min(pts.length-1,Math.round((px-L)/(W-L-R)*(pts.length-1)))))};
-  plot.onpointermove=move;plot.onpointerdown=move;plot.onpointerleave=hide;plot.tabIndex=0;plot.onblur=hide;plot.onfocus=()=>show(cur);
-  plot.onkeydown=e=>{const s={ArrowLeft:-1,ArrowRight:1}[e.key];if(s){e.preventDefault();show(Math.max(0,Math.min(pts.length-1,cur+s)))}};
-}
 function table(pts,domain){
   const det=el('details');det.append(el('summary',null,'Čísla v tabulce a stažení'));
   const wrap=el('div','scroll'),t=el('table');const row=(cells,tag)=>{const r=el('tr');cells.forEach(c=>r.append(el(tag,null,c)));t.append(r)};
