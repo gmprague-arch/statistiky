@@ -36,6 +36,8 @@ svg text{fill:var(--ink3);font-size:12px}
 .tip{position:absolute;pointer-events:none;padding:8px 12px;border-radius:12px;background:rgba(14,18,38,.94);border:1px solid var(--line);white-space:nowrap;transform:translate(-50%,-115%)}
 .tip b{display:block;font-size:19px}
 .soon{padding:56px 0;text-align:center;font-size:clamp(30px,8vw,64px);font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--ink2)}
+.note{margin-top:12px;padding:10px 14px;border-radius:12px;border:1px solid rgba(240,180,60,.4);background:rgba(240,180,60,.1);color:var(--ink2)}
+svg text.value{fill:var(--ink);font-weight:600}
 .empty{padding:70px 0;text-align:center;color:var(--ink2)}
 details{margin-top:10px;color:var(--ink2)}summary{cursor:pointer}
 .scroll{max-height:240px;overflow:auto;margin:8px 0}
@@ -101,7 +103,7 @@ function bounds(){
 }
 function filters(){
   const firsts=DATA.sites.flatMap(s=>Object.keys(s.days)).sort();
-  const last=+DATA.until.slice(0,4), first=firsts.length?+firsts[0].slice(0,4):last;
+  const last=+DATA.until.slice(0,4), first=Math.min(2023,firsts.length?+firsts[0].slice(0,4):last);
   const items=[['1m','Poslední měsíc'],['3m','3 měsíce'],['6m','6 měsíců'],null];
   for(let y=first;y<=last;y++)items.push([String(y),String(y)]);
   for(const it of items){
@@ -129,6 +131,8 @@ function render(){
     const card=el('section','site glass');card.style.setProperty('--c',COLORS[i%COLORS.length]);root.append(card);
     const head=el('div','head'),h=el('h2'),a=el('a',null,site.domain);a.href='https://'+site.domain;a.target='_blank';a.rel='noopener';
     h.append(el('i'),a);head.append(h);card.append(head);
+    const notes=site.notes||[];
+    for(const n of notes)card.append(el('p','note',czDate(ts(n.from))+' – '+czDate(ts(n.to))+': '+n.text));
     const days=series(site,from,to);
     if(!days.length){card.append(Object.keys(site.days).length?el('p','empty','Za toto období nejsou data.'):el('p','soon','Připravujeme'));return}
     const toggle=el('div');for(const k in METRICS){const b=el('button',null,METRICS[k][0]);b.type='button';b.setAttribute('aria-pressed',k===metric);b.onclick=()=>{metric=k;render()};toggle.append(b)}head.append(toggle);
@@ -141,13 +145,35 @@ function render(){
     for(const k in METRICS){const n=sum(days,k);tile(METRICS[k][0]+' '+period(),nf.format(n),n,prev&&sum(prev,k))}
     tile('Průměr návštěv za den '+period(),(sum(days,'sessions')/days.length).toLocaleString('cs-CZ',{maximumFractionDigits:1}));
     card.append(tiles);
-    const byWeek=days.length>100, pts=byWeek?weekly(days):days;
-    card.append(el('p','muted',METRICS[metric][0]+' '+period()+(byWeek?' po týdnech':' po dnech')));
-    const plot=el('div','plot');card.append(plot);chart(plot,pts,COLORS[i%COLORS.length],'g'+i);
+    const yearly=/^\d{4}$/.test(range), byWeek=!yearly&&days.length>100;
+    const months=yearly?monthly(days):null, pts=yearly?months.filter(m=>m.has):byWeek?weekly(days):days;
+    card.append(el('p','muted',METRICS[metric][0]+' '+period()+(yearly?' po měsících':byWeek?' po týdnech':' po dnech')));
+    const plot=el('div','plot');card.append(plot);
+    if(yearly)bars(plot,months,notes,COLORS[i%COLORS.length]);else chart(plot,pts,COLORS[i%COLORS.length],'g'+i);
     card.append(table(pts,site.domain));
   });
 }
-const label=p=>p.from===p.to?czDate(p.from):czDate(p.from)+' – '+czDate(p.to);
+const MONTHS=['led','úno','bře','dub','kvě','čvn','čvc','srp','zář','říj','lis','pro'];
+// Dvanáct měsíců vybraného roku; měsíc bez měření má has=false.
+function monthly(days){return MONTHS.map((name,m)=>{
+  const in_=days.filter(d=>new Date(d.from).getUTCMonth()===m);
+  return{name:name+' '+range,short:name,has:in_.length>0,start:Date.UTC(+range,m,1),end:Date.UTC(+range,m+1,0),
+    from:in_.length?in_[0].from:0,to:in_.length?in_[in_.length-1].to:0,sessions:sum(in_,'sessions'),views:sum(in_,'views')}})}
+function bars(plot,months,notes,color){
+  const W=Math.max(plot.clientWidth,280),H=260,T=24,B=26,step=W/12,bw=Math.min(48,step*.62);
+  const svg=sv('svg',{viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':METRICS[metric][0]+' po měsících'},plot);
+  const max=Math.max(1,...months.map(m=>m[metric])),size=W<460?10:13;
+  sv('line',{x1:0,x2:W,y1:H-B,y2:H-B,stroke:'rgba(255,255,255,.2)'},svg);
+  months.forEach((m,i)=>{
+    const cx=step*(i+.5),h=(H-T-B)*m[metric]/max,out=notes.some(n=>ts(n.from)<=m.end&&ts(n.to)>=m.start);
+    if(h>0)sv('rect',{x:cx-bw/2,y:H-B-h,width:bw,height:h,rx:4,fill:color},svg);
+    const v=sv('text',{x:cx,y:H-B-h-6,'text-anchor':'middle',class:'value',style:`font-size:${size}px`},svg);
+    v.textContent=m.has?nf.format(m[metric])+(out?'*':''):'–';
+    sv('text',{x:cx,y:H-6,'text-anchor':'middle'},svg).textContent=m.short;
+  });
+  if(months.some(m=>m.has&&notes.some(n=>ts(n.from)<=m.end&&ts(n.to)>=m.start)))plot.append(el('p','muted','* v tomto měsíci byl výpadek webu'));
+}
+const label=p=>p.name?p.name:p.from===p.to?czDate(p.from):czDate(p.from)+' – '+czDate(p.to);
 function chart(plot,pts,color,id){
   const W=Math.max(plot.clientWidth,280),H=260,L=44,R=12,T=14,B=26;
   const svg=sv('svg',{viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':METRICS[metric][0]},plot);

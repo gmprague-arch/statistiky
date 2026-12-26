@@ -1,4 +1,5 @@
 [
-  {"domain": "ruskamodra.cz", "property": "365697732"},
+  {"domain": "ruskamodra.cz", "property": "365697732",
+   "notes": [{"from": "2026-11-25", "to": "2026-12-06", "text": "Výpadek webu při přechodu ze starého webu na nový (přibližně), návštěvnost se neměřila."}]},
   {"domain": "salonmarse.cz"}
 ]
