@@ -75,7 +75,7 @@ def main():
         if site.get("property"):
             days = {**days, **fetch(session, site["property"], until)}
         sites.append({"domain": site["domain"], "days": days})
-    FILE.write_text(json.dumps(encrypt({"until": until, "sites": sites}, password)))
+    FILE.write_text(json.dumps(encrypt({"until": until, "updated": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"), "sites": sites}, password)))
     print("Uloženo:", ", ".join(f'{s["domain"]} ({len(s["days"])} dní)' for s in sites))
 
 

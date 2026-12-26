@@ -87,7 +87,8 @@ $('login').addEventListener('submit',async e=>{
   catch{$('error').textContent='Data zatím nejsou k dispozici.';return}
   try{DATA=await decrypt(box,$('password').value)}catch{$('error').textContent='Nesprávné heslo.';return}
   $('login').hidden=true;$('app').hidden=false;
-  $('updated').textContent='Data do '+czDate(ts(DATA.until));
+  const stamp=DATA.updated?'Poslední aktualizace: '+new Date(DATA.updated).toLocaleDateString('cs-CZ',{timeZone:'Europe/Prague'})+' · ':'';
+  $('updated').textContent=stamp+'Data do '+czDate(ts(DATA.until))+' · Aktualizace probíhá jednou týdně (v pondělí)';
   filters();render();
 });
 
@@ -119,6 +120,8 @@ function series(site,from,to){
 function weekly(days){const out=[];for(const d of days){const monday=d.from-((new Date(d.from).getUTCDay()+6)%7)*DAY;let w=out[out.length-1];
   if(!w||w.week!==monday){w={week:monday,from:d.from,to:d.to,sessions:0,views:0};out.push(w)}w.to=d.to;w.sessions+=d.sessions;w.views+=d.views}return out}
 const sum=(a,k)=>a.reduce((s,d)=>s+d[k],0);
+const PERIODS={'1m':'za poslední měsíc','3m':'za poslední 3 měsíce','6m':'za posledních 6 měsíců'};
+const period=()=>PERIODS[range]||'za rok '+range;
 
 function render(){
   const[from,to]=bounds(), root=$('sites');root.textContent='';
@@ -135,11 +138,11 @@ function render(){
     const tiles=el('div','tiles');
     const tile=(label,value,now,before)=>{const t=el('div','tile');t.append(el('span','muted',label),el('b',null,value));
       if(before>0){const p=Math.round((now-before)/before*100);t.append(el('span',p>=0?'up':'down',(p>=0?'▲ +':'▼ ')+p+' % proti předchozímu období'))}tiles.append(t)};
-    for(const k in METRICS){const n=sum(days,k);tile(METRICS[k][0],nf.format(n),n,prev&&sum(prev,k))}
-    tile('Průměr návštěv za den',(sum(days,'sessions')/days.length).toLocaleString('cs-CZ',{maximumFractionDigits:1}));
+    for(const k in METRICS){const n=sum(days,k);tile(METRICS[k][0]+' '+period(),nf.format(n),n,prev&&sum(prev,k))}
+    tile('Průměr návštěv za den '+period(),(sum(days,'sessions')/days.length).toLocaleString('cs-CZ',{maximumFractionDigits:1}));
     card.append(tiles);
     const byWeek=days.length>100, pts=byWeek?weekly(days):days;
-    card.append(el('p','muted',METRICS[metric][0]+(byWeek?' po týdnech':' po dnech')));
+    card.append(el('p','muted',METRICS[metric][0]+' '+period()+(byWeek?' po týdnech':' po dnech')));
     const plot=el('div','plot');card.append(plot);chart(plot,pts,COLORS[i%COLORS.length],'g'+i);
     card.append(table(pts,site.domain));
   });
