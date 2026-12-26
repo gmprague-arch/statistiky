@@ -143,7 +143,10 @@ function render(){
     const tile=(label,value,now,before)=>{const t=el('div','tile');t.append(el('span','muted',label),el('b',null,value));
       if(before>0){const p=Math.round((now-before)/before*100);t.append(el('span',p>=0?'up':'down',(p>=0?'▲ +':'▼ ')+p+' % proti předchozímu období'))}tiles.append(t)};
     for(const k in METRICS){const n=sum(days,k);tile(METRICS[k][0]+' '+period(),nf.format(n),n,prev&&sum(prev,k))}
-    tile('Průměr návštěv za den '+period(),(sum(days,'sessions')/days.length).toLocaleString('cs-CZ',{maximumFractionDigits:1}));
+    // průměr se počítá bez dnů výpadku (viz notes v sites.json)
+    const measured=days.filter(d=>!notes.some(n=>d.from>=ts(n.from)&&d.from<=ts(n.to))), skipped=days.length-measured.length;
+    tile('Průměr návštěv za den '+period(),measured.length?(sum(measured,'sessions')/measured.length).toLocaleString('cs-CZ',{maximumFractionDigits:1}):'–');
+    if(skipped)tiles.lastChild.append(el('span','muted','Bez dnů výpadku (vynecháno dnů: '+skipped+')'));
     card.append(tiles);
     const yearly=/^\d{4}$/.test(range), byWeek=!yearly&&days.length>100;
     const months=yearly?monthly(days):null, pts=yearly?months.filter(m=>m.has):byWeek?weekly(days):days;

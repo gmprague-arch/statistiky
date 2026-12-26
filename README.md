@@ -10,6 +10,13 @@ zašifrují a uloží do `data.enc.json`.
 | Secret | `GA_KEY` | celý JSON klíč servisního účtu |
 | Secret | `STATS_PASSWORD` | heslo ke stránce, aspoň 14 znaků |
 
+## Výpadky
+
+Období výpadku se zapisuje do `sites.json` k webu jako `"notes": [{"from": "RRRR-MM-DD", "to": "RRRR-MM-DD", "text": "…"}]`.
+Stránka ho ukáže u webu a dny z tohoto období nezapočítává do průměru návštěv za den. Součty návštěv se nemění.
+
+- ruskamodra.cz: 21. 5. – 18. 12. 2026, přechod ze starého webu na nový.
+
 Seznam webů je v souboru `sites.json`:
 
 ```json
