@@ -44,6 +44,8 @@ table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 td,th{padding:5px 8px;border-bottom:1px solid var(--line);text-align:right}td:first-child,th:first-child{text-align:left}
 #login{max-width:360px;margin:16vh auto 0;padding:30px;text-align:center}
 #login input{width:100%;margin:16px 0 10px;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:rgba(0,0,0,.3);color:var(--ink);font:inherit}
+#login label{display:flex;justify-content:center;align-items:center;gap:8px;margin:4px 0 14px;color:var(--ink2);cursor:pointer}
+#login label input{width:18px;height:18px;margin:0;padding:0}
 #login button{width:100%;background:#2a78d6;color:#fff}
 #error{color:var(--bad);min-height:22px;margin-top:8px}
 [hidden]{display:none!important}
@@ -54,11 +56,12 @@ td,th{padding:5px 8px;border-bottom:1px solid var(--line);text-align:right}td:fi
 <form id="login" class="glass">
   <h1>Statistiky</h1>
   <input id="password" type="password" placeholder="Heslo" aria-label="Heslo" autocomplete="current-password" required autofocus>
+  <label><input id="remember" type="checkbox"> Zapamatovat na 30 dní</label>
   <button>Zobrazit</button>
   <p id="error" role="alert"></p>
 </form>
 <div id="app" hidden>
-  <header><h1>Návštěvnost webů</h1><span class="muted" id="updated"></span></header>
+  <header><h1>Návštěvnost webů</h1><span class="muted" id="updated"></span><button type="button" id="logout">Odhlásit</button></header>
   <nav class="filters glass" id="filters" aria-label="Období"></nav>
   <div id="sites"></div>
 </div>
@@ -75,23 +78,49 @@ const czDate=t=>new Date(t).toLocaleDateString('cs-CZ',{timeZone:'UTC'});
 const METRICS={sessions:['Návštěvy',0],views:['Zobrazení stránek',1]};
 let DATA, range='1m', metric='sessions';
 
-async function decrypt(box,password){
+// Ukládá se jen neexportovatelný klíč odvozený z hesla (samotné heslo ne), nejdéle na 30 dní.
+const REMEMBER=30*DAY;
+const passwordKey=password=>crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveKey']);
+async function decrypt(box,base){
   const b=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
-  const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveKey']);
   const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:b(box.salt),iterations:box.iterations,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['decrypt']);
   return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b(box.iv)},key,b(box.data))));
 }
-$('login').addEventListener('submit',async e=>{
-  e.preventDefault(); $('error').textContent='';
-  let box;
-  try{box=window.DEMO_BOX||await (await fetch('data.enc.json',{cache:'no-store'})).json()}
-  catch{$('error').textContent='Data zatím nejsou k dispozici.';return}
-  try{DATA=await decrypt(box,$('password').value)}catch{$('error').textContent='Nesprávné heslo.';return}
-  $('login').hidden=true;$('app').hidden=false;
+// Úložiště může být v prohlížeči zakázané; stránka pak funguje dál, jen si nic nepamatuje.
+function store(mode,action){
+  return new Promise((ok,fail)=>{
+    const open=indexedDB.open('statistiky',1);
+    open.onupgradeneeded=()=>open.result.createObjectStore('login');
+    open.onerror=()=>fail(open.error);
+    open.onsuccess=()=>{const db=open.result,tx=db.transaction('login',mode),req=action(tx.objectStore('login'));
+      tx.oncomplete=()=>{db.close();ok(req.result)};tx.onerror=tx.onabort=()=>{db.close();fail(tx.error)}};
+  }).catch(()=>undefined);
+}
+const forget=()=>store('readwrite',s=>s.delete('key'));
+const loadBox=async()=>window.DEMO_BOX||await (await fetch('data.enc.json',{cache:'no-store'})).json();
+function show(data){
+  DATA=data;$('login').hidden=true;$('app').hidden=false;
   const stamp=DATA.updated?'Poslední aktualizace: '+new Date(DATA.updated).toLocaleDateString('cs-CZ',{timeZone:'Europe/Prague'})+' · ':'';
   $('updated').textContent=stamp+'Data do '+czDate(ts(DATA.until))+' · Aktualizace probíhá jednou týdně (v pondělí)';
   filters();render();
+}
+$('login').addEventListener('submit',async e=>{
+  e.preventDefault(); $('error').textContent='';
+  let box,base,data;
+  try{box=await loadBox()}catch{$('error').textContent='Data zatím nejsou k dispozici.';return}
+  try{base=await passwordKey($('password').value);data=await decrypt(box,base)}catch{$('error').textContent='Nesprávné heslo.';return}
+  if($('remember').checked)await store('readwrite',s=>s.put({base,until:Date.now()+REMEMBER},'key'));else await forget();
+  $('password').value='';show(data);
 });
+$('logout').onclick=async()=>{await forget();location.reload()};
+(async()=>{
+  const saved=await store('readonly',s=>s.get('key'));
+  if(!saved)return;
+  if(Date.now()>saved.until)return forget();
+  let box;try{box=await loadBox()}catch{return}
+  let data;try{data=await decrypt(box,saved.base)}catch{return forget()} // heslo se mezitím změnilo
+  if($('app').hidden)show(data);
+})();
 
 function monthsBack(t,n){const d=new Date(t),day=d.getUTCDate();d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()-n);
   d.setUTCDate(Math.min(day,new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate()));return d.getTime()}
