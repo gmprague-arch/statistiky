@@ -24,3 +24,10 @@ Seznam webů je v souboru `sites.json`:
 ```
 
 Web bez `property` se zobrazí jako „Připravujeme“. Nikdy neukládejte klíč ani heslo do souborů v repozitáři.
+
+## Návštěvy z jiného webu
+
+`"source": "ruskamodra.cz"` u webu v `sites.json` přidá dlaždici s podílem návštěv, které z daného webu přišly
+(podle zdroje návštěvy v Google Analytics). Odkaz na druhém webu dejte nejlépe ve tvaru
+`https://salonmarse.cz/?utm_source=ruskamodra.cz&utm_medium=referral`; odkaz s `rel="noreferrer"` bez těchto
+parametrů se započítá jako přímá návštěva.
