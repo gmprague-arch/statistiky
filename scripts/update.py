@@ -33,7 +33,9 @@ def decrypt(box, password):
     return json.loads(AESGCM(k).decrypt(dec(box["iv"]), dec(box["data"]), None))
 
 
-def fetch(session, prop, until):
+def fetch(session, prop, until, mark=None):
+    """Denní [návštěvy, zobrazení]; se značkou jen návštěvy, které ji měly v adrese vstupní stránky."""
+    only = {"dimensionFilter": {"filter": {"fieldName": "landingPagePlusQueryString", "stringFilter": {"matchType": "CONTAINS", "value": mark}}}} if mark else {}
     response = session.post(
         f"https://analyticsdata.googleapis.com/v1beta/properties/{prop}:runReport",
         json={
@@ -41,6 +43,7 @@ def fetch(session, prop, until):
             "dimensions": [{"name": "date"}],
             "metrics": [{"name": "sessions"}, {"name": "screenPageViews"}],
             "limit": 100000,
+            **only,
         },
         timeout=60,
     )
@@ -68,13 +71,20 @@ def main():
     # Špatné heslo u existujícího souboru skript zastaví, aby se historie nepřepsala.
     old = decrypt(json.loads(FILE.read_text()), password) if FILE.exists() else {"sites": []}
     history = {s["domain"]: s["days"] for s in old["sites"]}
+    marked = {s["domain"]: s.get("marked", {}) for s in old["sites"]}
     until = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
     sites = []
     for site in json.loads((FILE.parent / "sites.json").read_text()):
         days = history.get(site["domain"], {})
         if site.get("property"):
             days = {**days, **fetch(session, site["property"], until)}
-        sites.append({"domain": site["domain"], "days": days, "notes": site.get("notes", [])})
+        entry = {"domain": site["domain"], "days": days, "notes": site.get("notes", [])}
+        old_domain = site.get("oldDomain")
+        if old_domain and site.get("property"):
+            found = fetch(session, site["property"], until, old_domain["mark"])
+            entry["oldDomain"] = old_domain["name"]
+            entry["marked"] = {**marked.get(site["domain"], {}), **{d: v[0] for d, v in found.items()}}
+        sites.append(entry)
     FILE.write_text(json.dumps(encrypt({"until": until, "updated": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"), "sites": sites}, password)))
     print("Uloženo:", ", ".join(f'{s["domain"]} ({len(s["days"])} dní)' for s in sites))
 

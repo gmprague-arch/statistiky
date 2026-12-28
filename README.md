@@ -24,3 +24,9 @@ Seznam webů je v souboru `sites.json`:
 ```
 
 Web bez `property` se zobrazí jako „Připravujeme“. Nikdy neukládejte klíč ani heslo do souborů v repozitáři.
+
+## Návštěvy přes starou doménu
+
+`"oldDomain": {"name": "ruskamodra.com", "mark": "z=com"}` u webu v `sites.json` přidá dlaždici s podílem návštěv,
+které měly v adrese vstupní stránky `?z=com`. Značku přidává přesměrování (`.htaccess`) na staré doméně.
+Dlaždice se ukáže až po první takové návštěvě.
