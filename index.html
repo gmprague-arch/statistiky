@@ -175,12 +175,6 @@ function render(){
     const measured=days.filter(d=>!notes.some(n=>d.from>=ts(n.from)&&d.from<=ts(n.to))), skipped=days.length-measured.length;
     tile('Průměr návštěv za den '+period(),measured.length?(sum(measured,'sessions')/measured.length).toLocaleString('cs-CZ',{maximumFractionDigits:1}):'–');
     if(skipped)tiles.lastChild.append(el('span','muted','Bez dnů výpadku (vynecháno dnů: '+skipped+')'));
-    // kolik návštěv přišlo z druhého webu (viz source v sites.json)
-    if(site.source){
-      const all=sum(days,'sessions'), came=days.reduce((s,d)=>s+(site.referred[iso(d.from)]||0),0);
-      tile('Přišlo z '+site.source+' '+period(),all?Math.round(came/all*100)+' %':'–');
-      tiles.lastChild.append(el('span','muted',nf.format(came)+' z '+nf.format(all)+' návštěv'));
-    }
     card.append(tiles);
     const yearly=/^\d{4}$/.test(range), unit=yearly||range==='6m'?'month':range==='3m'?'week':'day';
     const items=yearly?monthly(days):unit==='month'?byMonth(days):unit==='week'?weekly(days):days;
